@@ -1,0 +1,24 @@
+# Maven & NetBeans
+target/
+build/
+dist/
+nbproject/private/
+nb-configuration.xml
+nbactions.xml
+
+# Java compiled files
+*.class
+*.jar
+*.war
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Large temporary test files & received outputs (do not commit 20MB+ binaries)
+test_*.bin
+received_*
+output/
