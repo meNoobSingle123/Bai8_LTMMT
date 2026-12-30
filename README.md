@@ -7,7 +7,7 @@
 
 ---
 
-## 1. Tham số bắt buộc của Nhóm 07 & Phân công thành viên
+## 1. Tham số bắt buộc của Nhóm 07 & Phân công 4 thành viên
 
 ### 1.1. Bảng tham số giao thức riêng của Nhóm 07
 
@@ -20,7 +20,7 @@
 | Mã định danh đầu gói (4 byte ASCII) | `M071` | `"M" + "07" + "1"` (phiên bản 1) |
 | `TTL` mặc định | `1` | Phạm vi mạng LAN nội bộ |
 | Kích thước khối dữ liệu tối đa | `1024 byte` | Tổng gói `DATA` tối đa `1043 byte < MTU 1500` |
-| Thứ tự byte (Byte Order) | **Big-Endian** | Chuẩn `java.nio.ByteBuffer` (Network Byte Order) |
+| Thứ tự byte (Byte Order) | **Big-Endian** | Chuẩn `java.nio.ByteBuffer` / `DataOutputStream` |
 | Tỉ lệ mất gói giả lập (`clumsy`) | `10%` | `5% × ((7 mod 3) + 1)` |
 
 ### 1.2. Danh sách thành viên & nhánh Git phụ trách
@@ -28,205 +28,155 @@
 | STT | Họ và tên | MSSV | Nhánh Git | Module / Công việc phụ trách | Tỉ lệ |
 | :-: | :--- | :---: | :--- | :--- | :---: |
 | 01 | **Đỗ Mạnh Duy** | `2380600329` | `main`, `feat/core-sender-duy` | Thiết kế `PROTOCOL.md`; gói `core` (`ProtocolConfig`, `NetworkUtils`, `PacketCodec`); gói `sender` (`MulticastSender`, `SenderApp`) | 25% |
-| 02 | **Nguyễn Hoàng Khiêm** | `2380614745` | `feat/receiver-khiem` | Gói `receiver` (`ReceiverApp`): tham gia nhóm, ghép khối `RandomAccessFile`, gửi `NACK` dải khối thiếu, kiểm chứng `SHA-256` | 25% |
-| 03 | **Nguyễn Bùi Minh Phi** | `2380601665` | `feat/benchmark-test-phi` | Gói `benchmark` (`TcpBenchmark`, `BadPacketTester`), bộ script tự động `scripts/*.ps1`, đo đạc & xuất số liệu CSV | 25% |
-| 04 | **Nguyễn Phan Việt Hoàng** | `2380600732` | `docs/report-hoang` | Biên soạn `README.md`, `DEVLOG.md`, kịch bản kiểm thử 8 TC (`docs/TEST_SCENARIOS.md`), báo cáo `BAI08-NHOM07.docx`/`.pdf`, slide & demo | 25% |
+| 02 | **Nguyễn Hoàng Khiêm** | `2380614745` | `feat/receiver-khiem` | Gói `receiver` (`MulticastReceiver`, `ReceiverApp`): `joinGroup`/`leaveGroup`, đệm khối sớm `earlyChunkBuffer`, ghép khối `RandomAccessFile`, gửi `NACK` dải khối thiếu có trễ `50–300 ms` & hồi chiêu, kiểm chứng `SHA-256`, xuất `logs/receiver_mayB.csv` | 25% |
+| 03 | **Nguyễn Bùi Minh Phi** | `2380601665` | `feat/benchmark-test-phi`, `main` | Gói `benchmark` (`TcpBenchmark` cổng `5072`, `BadPacketTester`), bộ script tự động `scripts/*.ps1`, kế hoạch đo `docs/TEST_PLAN_PHI.md` & phiên bản giao diện Swing `BT03_MulticastFileDist-v2` | 25% |
+| 04 | **Nguyễn Phan Việt Hoàng** | `2380600732` | `docs/report-hoang` | Biên soạn `README.md`, `DEVLOG.md`, bảng 8 kịch bản kiểm thử (`docs/TEST_SCENARIOS.md`), hoàn thiện báo cáo `BAI08-NHOM07.docx`/`.pdf`, slide trình bày & kịch bản demo ~7 phút | 25% |
 
 ---
 
-## 2. Cấu trúc thư mục dự án
+## 2. Cấu trúc thư mục toàn dự án
 
-Dự án tuân thủ chuẩn **Java with Maven** trên **Apache NetBeans** (thuần **Java SE 11+**, không sử dụng bất kỳ thư viện ngoài nào cho multicast/streaming):
+Kho mã nguồn bao gồm **dự án chính chuẩn Maven giao thức nhị phân `M071`** (xuất đầy đủ log CSV kiểm thử tự động) và **dự án giao diện đồ họa Java Swing (`BT03_MulticastFileDist-v2`)** dùng trực quan trên Apache NetBeans, hoàn toàn thuần **Java SE 11+** (không dùng thư viện ngoài):
 
 ```text
 BAI08-NHOM07-SRC/
-├── pom.xml                                        # Cấu hình Maven (Java SE 11, UTF-8)
-├── PROTOCOL.md                                    # Đặc tả chi tiết giao thức ứng dụng M071
-├── README.md                                      # Hướng dẫn cài đặt, biên dịch & chạy từng chương trình
-├── DEVLOG.md                                      # Nhật ký quá trình phát triển + lỗi & cách khắc phục
+├── pom.xml                                        # Cấu hình Maven chuẩn Java SE 11 (UTF-8)
+├── PROTOCOL.md                                    # Đặc tả giao thức nhị phân M071
+├── README.md                                      # Hướng dẫn biên dịch & chạy từng chương trình
+├── DEVLOG.md                                      # Nhật ký quá trình phát triển + lỗi & cách sửa của cả nhóm
 ├── docs/
-│   ├── TEST_SCENARIOS.md                          # Bảng 8 kịch bản kiểm thử (kèm Kết quả mong đợi)
-│   └── DEMO_SCRIPT_7MIN.md                        # Kịch bản quay Video demo (~7 phút) & trình bày tại lớp
-├── logs/                                          # Thư mục lưu tệp CSV kết quả chạy & đo kiểm thử
-└── src/main/java/com/nhom07/multicast/
-    ├── core/                                      # [Đỗ Mạnh Duy] Hằng số, tiện ích mạng/SHA-256, bộ mã hóa gói M071
-    │   ├── ProtocolConfig.java
-    │   ├── NetworkUtils.java
-    │   └── PacketCodec.java
-    ├── sender/                                    # [Đỗ Mạnh Duy] Phát tệp nhiều vòng (carousel), điều tốc, phát bù NACK
-    │   ├── MulticastSender.java
-    │   └── SenderApp.java
-    ├── receiver/                                  # [Nguyễn Hoàng Khiêm] Nhận multicast, RandomAccessFile, gửi NACK, SHA-256
-    │   └── ReceiverApp.java
-    └── benchmark/                                 # [Nguyễn Bùi Minh Phi] Đối chứng TCP 1-2-3 máy & kiểm thử gói sai mã M071
-        ├── TcpBenchmark.java
-        └── BadPacketTester.java
+│   ├── TEST_SCENARIOS.md                          # Bảng 8 kịch bản kiểm thử (đầy đủ cột Kết quả mong đợi)
+│   ├── TEST_PLAN_PHI.md                           # Hướng dẫn chi tiết đo clumsy 10%, ngưỡng tốc độ & Wireshark
+│   ├── DEMO_SCRIPT_7MIN.md                        # Kịch bản quay Video demo (~7 phút) & vấn đáp tại lớp
+│   └── figures/network_diagram_3machines.png      # Sơ đồ kiến trúc triển khai >= 3 máy LAN
+├── scripts/                                       # Bộ PowerShell scripts tự động hóa build, Firewall & đo CSV
+│   ├── build.ps1                                  # Biên dịch nhanh toàn bộ dự án bằng javac
+│   ├── setup_receiver_C.ps1                       # Mở Firewall UDP 5070/5071, TCP 5072 & show joins (Admin)
+│   ├── show_joins.ps1                             # Kiểm tra đăng ký nhóm 239.255.7.1 trên Windows
+│   ├── run_tcp_benchmark.ps1                      # Chạy tự động đối chứng TCP tuần tự 1, 2, 3 máy (3 lần/mức)
+│   ├── summarize_results.ps1                      # Tính trung bình, Min, Max từ logs/tcp_benchmark.csv
+│   └── export_and_pack.ps1                        # Xuất báo cáo PDF & đóng gói BAI08-NHOM07-SRC.zip kèm .git/
+├── logs/                                          # Lưu các tệp CSV kết quả kiểm thử thực tế
+│   ├── receiver_mayB.csv                          # Log CSV phiên nhận thực tế (FILE_INFO, DROP_BAD_ID, NACK_SENT, COMPLETE)
+│   ├── template_loss_nack.csv                     # Mẫu ghi 3 lần đo 0% vs 10% mất gói (bật/tắt NACK)
+│   └── template_rate_threshold.csv                # Mẫu ghi 3 lần đo khảo sát ngưỡng tốc độ gửi
+├── src/main/java/com/nhom07/multicast/            # [DỰ ÁN CHÍNH MAVEN - CHUẨN GIAO THỨC M071 & CSV LOG]
+│   ├── core/                                      # [Đỗ Mạnh Duy] ProtocolConfig, NetworkUtils, PacketCodec
+│   ├── sender/                                    # [Đỗ Mạnh Duy] MulticastSender, SenderApp
+│   ├── receiver/                                  # [Nguyễn Hoàng Khiêm] MulticastReceiver, ReceiverApp
+│   └── benchmark/                                 # [Nguyễn Bùi Minh Phi] TcpBenchmark, BadPacketTester
+└── BT03_MulticastFileDist-v2/BT03_MulticastFileDist/ # [PHIÊN BẢN GIAO DIỆN ĐỒ HỌA JAVA SWING (NETBEANS ANT)]
+    └── src/bt03_multicast/                        # SenderFrame, SenderController, ReceiverFrame, ReceiverController,
+                                                   # PacketCodec, TcpBenchmark, BadPacketTester
 ```
 
 ---
 
-## 3. Yêu cầu hệ thống & Chuẩn bị môi trường 3 máy LAN
+## 3. Chuẩn bị môi trường trước khi chạy trên ≥ 3 máy LAN
 
-1. **Phần mềm cần cài đặt:**
-   - **JDK 11 trở lên** (khuyến nghị JDK 17 hoặc JDK 21 LTS). Kiểm tra bằng `java -version` và `javac -version`.
-   - **Apache NetBeans IDE** (phiên bản 12.x – 22+) hoặc **Apache Maven** (`mvn -v`).
-   - Công cụ kiểm thử trên máy nhận: **Wireshark** (bắt gói `M071`, `NACK`, `IGMP`) và **clumsy** (chạy quyền Administrator trên Windows để giả lập mất gói tầng mạng `10%`).
-2. **Kết nối mạng LAN:**
-   - Tối thiểu **3 máy vật lý** kết nối vào cùng một mạng LAN nội bộ (Switch dây hoặc Router Wi-Fi / Hotspot cá nhân **không bật AP/Client Isolation**).
-   - Luôn truyền cờ `-Djava.net.preferIPv4Stack=true` (các lớp `main` của nhóm đã tự động thiết lập cờ này) để tránh lỗi socket IPv6 trên Windows/macOS.
-3. **Mở tường lửa (Windows Defender Firewall) trên các máy tham gia:**
-   Chạy **Command Prompt / PowerShell (Run as Administrator)** trên từng máy để mở cổng UDP `5070` (Multicast Data), UDP `5071` (Unicast NACK) và TCP `5072` (TCP Benchmark):
+1. **Yêu cầu phần mềm:** JDK 11+ (khuyến nghị JDK 17/21 LTS), Apache NetBeans IDE (12.x – 22+), Wireshark và `clumsy.exe` (Windows Admin).
+2. **Kết nối mạng LAN:** Kết nối tối thiểu 3 máy vật lý vào cùng một Router LAN / Wi-Fi nội bộ (**tắt AP/Client Isolation**). Mọi chương trình đều tự bật `java.net.preferIPv4Stack=true`.
+3. **Mở tường lửa Windows (chạy PowerShell bằng quyền `Run as Administrator` trên các máy):**
    ```powershell
-   netsh advfirewall firewall add rule name="BAI08-M07-MCAST" dir=in action=allow protocol=UDP localport=5070
-   netsh advfirewall firewall add rule name="BAI08-M07-NACK"  dir=in action=allow protocol=UDP localport=5071
-   netsh advfirewall firewall add rule name="BAI08-M07-TCP"   dir=in action=allow protocol=TCP localport=5072
+   .\scripts\setup_receiver_C.ps1
    ```
-4. **Chọn đúng Card mạng (`NetworkInterface`):**
-   - Nếu máy cài VirtualBox, VMware, Docker, WSL hoặc VPN (Radmin/Tailscale/ZeroTier), tuyệt đối **không chọn card ảo**. Hãy đối chiếu IP từ lệnh `ipconfig` (Windows) hoặc `ip addr` (Linux) và chọn đúng số thứ tự card **Wi-Fi / Ethernet LAN thật** trong menu khi khởi động chương trình.
+   *(Hoặc chạy lẻ bằng `netsh`: mở Inbound cho `UDP 5070`, `UDP 5071` và `TCP 5072`).*
+4. **Chọn đúng `NetworkInterface`:** Đối chiếu IPv4 thật từ `ipconfig` và chọn đúng card Wi-Fi/Ethernet LAN vật lý (tránh chọn VirtualBox Host-Only `192.168.56.1`, VMware, WSL hay VPN).
 
 ---
 
 ## 4. Hướng dẫn biên dịch dự án
 
-### Cách 1: Biên dịch trên Apache NetBeans (Khuyến nghị)
-1. Mở **Apache NetBeans** → chọn **File → Open Project...** → trỏ tới thư mục `BAI08-NHOM07-SRC`.
-2. Chuột phải vào tên dự án **`BAI08-NHOM07-SRC`** → chọn **Clean and Build** (hoặc nhấn `Shift + F11`).
+### 4.1. Dự án chính chuẩn `M071` (Maven / Script PowerShell)
+- **Cách 1 (Script nhanh không cần cài Maven):**
+  ```powershell
+  .\scripts\build.ps1
+  ```
+- **Cách 2 (Maven CLI):**
+  ```bash
+  mvn clean compile
+  ```
+- **Cách 3 (Apache NetBeans):** `File → Open Project...` → chọn thư mục gốc `BAI08-NHOM07-SRC` → nhấn **Clean and Build** (`Shift + F11`).
 
-### Cách 2: Biên dịch bằng dòng lệnh Maven
-Mở Terminal / PowerShell tại thư mục gốc của dự án và chạy:
-```bash
-mvn clean compile
-```
-
-### Cách 3: Biên dịch thuần `javac` (khi máy không cài sẵn Maven CLI)
-Trên **Windows PowerShell**:
-```powershell
-New-Item -ItemType Directory -Force target\classes | Out-Null
-$files = Get-ChildItem -Recurse src\main\java -Filter *.java | ForEach-Object { $_.FullName }
-javac -encoding UTF-8 --release 11 -d target\classes $files
-```
-Trên **Linux / macOS**:
-```bash
-mkdir -p target/classes
-javac -encoding UTF-8 --release 11 -d target/classes $(find src/main/java -name "*.java")
-```
+### 4.2. Phiên bản giao diện Java Swing (`BT03_MulticastFileDist-v2`)
+- **Trên Apache NetBeans:** `File → Open Project...` → chọn thư mục `BT03_MulticastFileDist-v2/BT03_MulticastFileDist` → nhấn **Clean and Build**.
+- **Hoặc bằng dòng lệnh `javac`:**
+  ```powershell
+  New-Item -ItemType Directory -Force BT03_MulticastFileDist-v2\BT03_MulticastFileDist\build\classes | Out-Null
+  javac -encoding UTF-8 --release 11 -d BT03_MulticastFileDist-v2\BT03_MulticastFileDist\build\classes (Get-ChildItem BT03_MulticastFileDist-v2\BT03_MulticastFileDist\src\bt03_multicast\*.java | ForEach-Object FullName)
+  ```
 
 ---
 
 ## 5. Hướng dẫn chạy từng chương trình
 
-Dự án gồm **4 chương trình thực thi độc lập** tương ứng với 4 lớp có hàm `main()`:
+### 5.1. Chương trình 1: Máy nhận Multicast – `ReceiverApp` (`MulticastReceiver`)
+Chạy trên **Máy B, Máy C, Máy D** (khởi động trước Sender ở kịch bản thường, hoặc khởi động khi Sender đạt ~`50%` ở kịch bản vào muộn `TC02`):
+```powershell
+java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.receiver.ReceiverApp
+```
+- **Các bước nhập trên Console:**
+  1. Chọn số thứ tự card mạng Wi-Fi/LAN thật từ danh sách.
+  2. Chọn thư mục lưu tệp nhận được (`Enter` = `output/`, tệp lưu thành `output/received_<fileName>`).
+  3. Bật gửi `NACK` unicast về `IP_Sender:5071` với thời gian chờ ngẫu nhiên `50–300 ms` (`Enter` = `y`).
+  4. Nhập tên tệp log CSV trong `logs/` (`Enter` = `logs/receiver_mayB.csv`; trên Máy C đặt `receiver_mayC.csv`).
+- **Kiểm tra đã gia nhập nhóm Multicast `239.255.7.1`:** Mở cửa sổ PowerShell thứ hai chạy `.\scripts\show_joins.ps1` (hoặc `netsh interface ipv4 show joins`).
+- **Cơ chế nổi bật:** Tự nâng bộ đệm socket lên `4 MB`; đệm tối đa `2.048` khối `DATA` đến sớm (`earlyChunkBuffer`) trước khi bắt được `FILE_INFO`; ghi trực tiếp qua `RandomAccessFile` + `BitSet`; tự kiểm tra `SHA-256` và tự gọi `leaveGroup()` khi đủ `100%` khối (hoặc khi nhấn `Enter` dừng).
 
-### 5.1. Chương trình 1: Máy nhận tệp Multicast – `ReceiverApp` (Chạy trên Máy B, Máy C, Máy D)
-
-> **Lưu ý:** Trong kịch bản chuẩn, khởi động `ReceiverApp` trên các máy nhận trước để gia nhập nhóm `239.255.7.1:5070` (riêng kịch bản máy vào muộn ở 50% tiến độ thì khởi động `ReceiverApp` sau khi `SenderApp` đã phát được một nửa vòng 1).
-
-- **Chạy trên NetBeans:** Mở `com.nhom07.multicast.receiver.ReceiverApp` → nhấn `Shift + F6` (**Run File**).
-- **Chạy bằng Terminal / PowerShell:**
-  ```powershell
-  java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.receiver.ReceiverApp
-  ```
-- **Thao tác & kiểm chứng khi chạy:**
-  1. Chọn số thứ tự card mạng LAN/Wi-Fi thật từ danh sách liệt kê.
-  2. Chọn thư mục lưu tệp nhận được (hoặc nhấn `Enter` dùng mặc định `received_files/`).
-  3. Mở cửa sổ terminal khác trên máy nhận để xác nhận hệ điều hành đã đăng ký nhóm Multicast `239.255.7.1`:
-     - **Windows:** `netsh interface ipv4 show joins`
-     - **Linux:** `ip maddr show`
-     - **macOS:** `netstat -g`
-  4. Chương trình tự bắt gói `FILE_INFO` định kỳ, ghi từng khối đúng vị trí qua `RandomAccessFile`, hiển thị `%` tiến độ và số khối còn thiếu, tự động gom dải khối thiếu gửi `NACK` unicast (có chờ ngẫu nhiên `50–300 ms`) về cổng `5071` của máy gửi, đối chiếu `SHA-256` khi nhận đủ 100% khối và xuất tệp log vào `logs/`.
-
----
-
-### 5.2. Chương trình 2: Máy phát tệp Multicast – `SenderApp` (Chạy trên Máy A)
-
-- **Chạy trên NetBeans:** Mở `com.nhom07.multicast.sender.SenderApp` → nhấn `Shift + F6` (**Run File**) hoặc nhấn `F6` (**Run Project**).
-- **Chạy bằng Terminal / PowerShell:**
-  ```powershell
-  java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.sender.SenderApp
-  ```
-- **Các bước nhập tham số tương tác trên Console:**
-  1. **Chọn card mạng (`NetworkInterface`):** Nhập số thứ tự card LAN/Wi-Fi đang kết nối với các máy nhận (`Enter = 0`).
-  2. **Đường dẫn tệp cần phát:** Nhập đường dẫn tệp bất kỳ có dung lượng `>= 20 MB`, hoặc nhấn **`Enter`** để chương trình tự sinh tệp nhị phân mẫu tất định `test_20mb.bin` (`20 MB = 20.971.520 byte`, `20.480` khối × `1.024 byte`).
-  3. **Tốc độ gửi (`gói/giây`):** Nhấn `Enter` để dùng mặc định `1000` gói/giây (~`8,34 Mbps`), hoặc nhập mức tốc độ cần thử nghiệm (`2000`, `4000`, `8000`, `16000`...) khi đo ngưỡng mất gói.
-  4. **`TTL` (Time-To-Live):** Nhấn `Enter` để dùng mặc định `1` (phạm vi LAN), hoặc nhập `0` khi chạy kịch bản kiểm thử giới hạn gói trong cùng một máy (`TC08`).
-  5. **Bật nhận `NACK` phát bù (`y/n`):** Nhấn `Enter` (`y`) để mở luồng lắng nghe `UDP 5071` và ưu tiên phát bù các khối thiếu; nhập `n` khi đo đối chứng chỉ dùng vòng lặp carousel hoặc khi đo ngưỡng mất gói.
-  6. **Số vòng phát carousel:** Nhập `0` (`Enter`) để phát lặp liên tục cho đến khi nhấn `Enter` dừng, hoặc nhập số vòng cố định (ví dụ `1`, `3`, `5`).
-- **Kết quả xuất ra:** Màn hình hiển thị `File ID`, mã băm `SHA-256` gốc, tiến độ từng vòng, số gói `NACK` nhận được, tổng số khối phát bù và tự động lưu log CSV tại `logs/sender_run_<yyyyMMdd_HHmmss>.csv`.
-
----
+### 5.2. Chương trình 2: Máy phát Multicast – `SenderApp` (`MulticastSender`)
+Chạy trên **Máy A**:
+```powershell
+java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.sender.SenderApp
+```
+- **Các bước nhập trên Console:**
+  1. Chọn số thứ tự card mạng Wi-Fi/LAN thật.
+  2. Nhập đường dẫn tệp `>= 20 MB` (hoặc nhấn `Enter` để tự tạo tệp chuẩn `test_20mb.bin` = `20.971.520 byte`, `20.480` khối × `1.024 byte`, `SHA-256 = 8198f87f...fcde485a`).
+  3. Nhập tốc độ gửi `gói/giây` (mặc định `1000`, hoặc `2000 / 4000 / 8000 / 16000` khi đo ngưỡng mất gói `TC05`).
+  4. Nhập `TTL` (`1` = cùng LAN, `0` = chỉ nội bộ máy khi test lỗi `TC08`).
+  5. Chọn bật nhận `NACK` phát bù (`y` / `n`) và số vòng phát carousel (`0` = lặp tới khi nhấn `Enter` dừng).
+  6. Kết quả từng vòng tự động lưu vào `logs/sender_run_<yyyyMMdd_HHmmss>.csv`.
 
 ### 5.3. Chương trình 3: Đối chứng truyền tệp tuần tự qua TCP – `TcpBenchmark`
-
-Dùng cho yêu cầu nâng cao BT03: đo tổng thời gian gửi tuần tự cùng một tệp `>= 20 MB` qua TCP tới **1, 2 và 3 máy nhận** để so sánh với UDP Multicast. Thời gian mỗi máy được đo chính xác bằng `System.nanoTime()` cho tới khi máy nhận ghi đủ dữ liệu xuống đĩa và phản hồi `1 byte ACK`.
-
-1. **Bước 1 – Trên từng máy nhận (Máy B, Máy C, Máy D), bật TCP Server lắng nghe cổng `5072`:**
-   ```powershell
-   java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.benchmark.TcpBenchmark server 5072 received_tcp
-   ```
-2. **Bước 2 – Trên máy gửi (Máy A), chạy TCP Client gửi tuần tự tới 1, 2, rồi 3 máy:**
-   ```powershell
-   # Gửi tới 1 máy nhận:
-   java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.benchmark.TcpBenchmark client auto 192.168.1.11:5072
-
-   # Gửi tuần tự tới 2 máy nhận:
-   java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.benchmark.TcpBenchmark client auto 192.168.1.11:5072 192.168.1.12:5072
-
-   # Gửi tuần tự tới 3 máy nhận:
-   java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.benchmark.TcpBenchmark client auto 192.168.1.11:5072 192.168.1.12:5072 192.168.1.13:5072
-   ```
-   *(Tham số `auto` sử dụng chính tệp `test_20mb.bin` 20 MB của `SenderApp`; kết quả tự động nối vào `logs/tcp_benchmark.csv`).*
-
----
-
-### 5.4. Chương trình 4: Kiểm thử bắn gói sai mã định danh – `BadPacketTester`
-
-Dùng để kiểm chứng quy tắc bắt buộc: mọi gói UDP không bắt đầu bằng đúng 4 byte ASCII `"M071"` (hoặc ngắn hơn 5 byte) đều phải bị loại bỏ ngay và ghi log cảnh báo mà không làm gián đoạn phiên nhận tệp.
-
-- **Chạy mặc định (bắn 20 gói giả mã `X071` vào `239.255.7.1:5070`):**
+- **Trên từng máy nhận (Máy B, C, D) – mở cổng TCP `5072`:**
   ```powershell
-  java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.benchmark.BadPacketTester
+  java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.benchmark.TcpBenchmark server 5072 received_tcp
   ```
-- **Chạy nâng cao (chỉ định IP card mạng gửi và bắn hỗn hợp nhiều loại gói lỗi `X071`, `m071`, `M072`, gói cắt cụt `SHORT` 3 byte):**
+- **Trên máy gửi (Máy A) – chạy tự động 3 lần cho lần lượt 1, 2, 3 máy và tính trung bình:**
   ```powershell
-  java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.benchmark.BadPacketTester 239.255.7.1 5070 30 50 192.168.1.10 X071,m071,M072,SHORT
+  .\scripts\run_tcp_benchmark.ps1 -Hosts 192.168.1.11:5072,192.168.1.12:5072,192.168.1.13:5072 -Runs 3
+  .\scripts\summarize_results.ps1
   ```
-  *Cú pháp tham số:* `[groupIp] [port] [count] [intervalMs] [localIp|-] [danh_sach_id_phan_tach_dau_phay]`.
-- **Quan sát kết quả:** Trên console của `ReceiverApp` (hoặc `SenderApp` nếu bắn vào cổng `5071`) sẽ xuất hiện các dòng log `[DROP_BAD_ID]` (kèm thời gian ISO-8601, `IP:cổng` nguồn, chuỗi nhận được và mã hex) hoặc `[DROP_SHORT_PACKET]`; tiến trình nhận tệp không bị crash và kết quả `SHA-256` cuối cùng vẫn khớp 100%.
+  *(Kết quả lưu vào `logs/tcp_benchmark.csv`; thời gian được đo bằng `System.nanoTime()` đến khi máy nhận ghi xong tệp và phản hồi `1 byte ACK`).*
 
----
+### 5.4. Chương trình 4: Công cụ bắn gói sai định danh – `BadPacketTester`
+Chạy khi `ReceiverApp` đang nhận tệp để kiểm chứng bộ lọc `M071` (`TC07`):
+```powershell
+# Bắn mặc định 20 gói giả mã X071 tới 239.255.7.1:5070
+java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.benchmark.BadPacketTester
 
-## 6. Hướng dẫn tạo mất gói 10% (`clumsy`) & bắt gói `Wireshark`
-
-### 6.1. Giả lập mất gói `10%` ở tầng mạng bằng `clumsy` (Windows)
-1. Mở **`clumsy.exe`** bằng quyền **Run as Administrator** trên một máy nhận (ví dụ **Máy C**).
-2. Nhập ô **Filter** chỉ tác động lên luồng dữ liệu multicast cổng `5070` (để không làm rớt luồng phản hồi `NACK` cổng `5071`):
-   ```text
-   udp.DstPort == 5070
-   ```
-3. Tích chọn **Drop**, đặt `Chance (%)` = **`10.0`** (đúng công thức Nhóm 07: `5% × ((7 mod 3) + 1) = 10%`), các ô khác bỏ tích.
-4. Nhấn **Start** trước khi Máy A phát tệp; sau khi đo xong nhấn **Stop**.
-
-### 6.2. Các bộ lọc hiển thị (`Display Filter`) trên `Wireshark`
-- Xem luồng gói `FILE_INFO` và `DATA` của Nhóm 07 (kiểm tra 4 byte đầu `4d 30 37 31` = `"M071"`):
-  ```text
-  ip.dst == 239.255.7.1 && udp.port == 5070
-  ```
-- Xem gói yêu cầu phát bù `NACK` gửi unicast về Máy A:
-  ```text
-  udp.port == 5071
-  ```
-- Xem bản tin gia nhập / rời nhóm Multicast ở tầng mạng (`IGMPv2/v3 Membership Report` / `Leave Group`):
-  ```text
-  igmp
-  ```
-
----
-
-## 7. Quy trình làm việc với Git của Nhóm 07
-
-Mỗi thành viên cấu hình đúng họ tên và email cá nhân trước khi tạo commit trên nhánh phụ của mình:
-```bash
-git config user.name "Ho Ten Thanh Vien"
-git config user.email "mssv@student.hutech.edu.vn"
+# Bắn 30 gói hỗn hợp sai mã (X071, m071, M072) và gói cắt cụt 3 byte (SHORT) qua card LAN cụ thể
+java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.benchmark.BadPacketTester 239.255.7.1 5070 30 50 192.168.1.10 X071,m071,M072,SHORT
 ```
-Các nhánh thành viên (`feat/core-sender-duy`, `feat/receiver-khiem`, `feat/benchmark-test-phi`, `docs/report-hoang`) được kiểm tra biên dịch sạch (`mvn compile`) trước khi tạo Pull Request và gộp vào `main`.
+
+### 5.5. Chạy giao diện đồ họa Java Swing (`SenderFrame` & `ReceiverFrame`)
+Nếu muốn thao tác trực quan bằng cửa sổ giao diện Swing (thanh tiến trình `JProgressBar`, bảng so sánh trực tiếp Multicast vs TCP):
+```powershell
+# Mở cửa sổ giao diện Máy nhận (ReceiverFrame):
+java -Djava.net.preferIPv4Stack=true -cp BT03_MulticastFileDist-v2\BT03_MulticastFileDist\build\classes bt03_multicast.ReceiverFrame
+
+# Mở cửa sổ giao diện Máy phát (SenderFrame):
+java -Djava.net.preferIPv4Stack=true -cp BT03_MulticastFileDist-v2\BT03_MulticastFileDist\build\classes bt03_multicast.SenderFrame
+```
+*(Nhập Group IP `239.255.7.1`, Port MC `5070`, Port NACK `5071`, Khối `1024`, chọn đúng NIC từ nút **Quét NIC**).*
+
+---
+
+## 6. Cấu hình `clumsy` (Drop `10%`) & Bộ lọc `Wireshark`
+
+- **clumsy (chạy quyền Administrator trên Máy C):**
+  - Filter: `udp.DstPort == 5070` (chỉ tạo mất gói trên luồng dữ liệu `5070`, giữ nguyên cổng `5071` cho gói `NACK`).
+  - Tích **Drop**, `Chance = 10%` → nhấn **Start** trước khi phát, nhấn **Stop** sau khi đo xong.
+- **Wireshark Display Filters:**
+  - Gói dữ liệu & thông tin tệp Multicast (`4d 30 37 31` = `"M071"`): `ip.dst == 239.255.7.1 && udp.port == 5070`
+  - Gói yêu cầu phát bù Unicast NACK: `udp.port == 5071`
+  - Bản tin gia nhập / rời nhóm Multicast: `igmp`
