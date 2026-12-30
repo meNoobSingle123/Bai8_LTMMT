@@ -36,7 +36,7 @@ $stageSrc  = Join-Path $stageRoot "BAI08-NHOM07-SRC"
 Write-Host "[2/2] Dang dong goi ma nguon kem .git/ vao: $zipPath ..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $stageSrc | Out-Null
 
-$includeItems = @(".git", ".gitignore", "pom.xml", "PROTOCOL.md", "README.md", "DEVLOG.md", "docs", "logs", "scripts", "src")
+$includeItems = @(".git", ".gitignore", "pom.xml", "PROTOCOL.md", "README.md", "DEVLOG.md", "docs", "logs", "scripts", "src", "BT03_MulticastFileDist-v2")
 foreach ($item in $includeItems) {
     $srcItem = Join-Path $repoRoot $item
     if (Test-Path $srcItem) {
