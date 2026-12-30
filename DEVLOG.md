@@ -94,3 +94,15 @@ Tài liệu ghi nhận quá trình thiết kế giao thức, lập trình từng
   2. **Chuẩn hóa đầu ra minh chứng cho buổi đo 3 máy của cả nhóm:**
      - *Nguyên nhân:* Nếu mỗi thành viên chụp ảnh và lưu CSV không thống nhất quy ước tên, khi ghép vào Mục 1.3 và Mục 2.1–2.3 rất dễ thiếu thông tin bắt buộc (hostname/IP, đồng hồ hệ thống, tỉ lệ mất gói thực tế).
      - *Cách sửa:* Quy định rõ tên tệp ảnh minh chứng gắn với mã kịch bản (`TC01-mayA.png`, `TC03-clumsy-mayC.png`, `TC07-drop-bad-id.png`...) và ánh xạ trực tiếp từng bảng trong báo cáo với các tệp CSV trong `logs/` để nhóm điền nhanh số liệu trung bình 3 lần ngay sau khi bấm đo.
+
+---
+
+## Giai đoạn 5 – Tích hợp tất cả nhánh vào `main` & Chuẩn hóa bản Swing GUI đa nền tảng (1 macOS + 3 Windows)
+**Thành viên thực hiện:** Đỗ Mạnh Duy (`2380600329`) – Nhánh `main`
+
+- **Công việc đã hoàn thành:**
+  - Hợp nhất đầy đủ 3 nhánh `feat/receiver-khiem`, `feat/benchmark-test-phi`, `docs/report-hoang` vào `main` để lịch sử Git lưu đầy đủ quá trình đóng góp của cả 4 thành viên.
+  - Chuẩn hóa bản Swing GUI `BT03_MulticastFileDist-v2/BT03_MulticastFileDist/`:
+    - Bổ sung bắt buộc **4 byte định danh `M071`** vào đầu mọi gói (`META`, `DATA`, `NACK`) trong `PacketCodec.java`, từ chối và ghi log `[DROP_BAD_ID]` trên cả `ReceiverController` và `SenderController`.
+    - Bổ sung `System.setProperty("java.net.preferIPv4Stack", "true")` và lọc `isUp() && supportsMulticast() && !isLoopback()` cho `NetworkInterface` để tương thích ổn định giữa **1 máy macOS** và **3 máy Windows** cùng mạng LAN.
+    - Điền sẵn tham số mặc định Nhóm 07 (`239.255.7.1`, `5070`, `5071`, `1024`), thêm ô nhập **`TTL`** (mặc định `1`, chỉnh `0` trực tiếp khi demo), tự xuất log CSV vào `logs/`, và bổ sung `TcpReceiver.java` (có ACK 1 byte) cho bài đối chứng TCP 1–2–3 máy.

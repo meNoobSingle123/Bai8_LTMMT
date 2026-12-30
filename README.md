@@ -230,3 +230,27 @@ git config user.name "Ho Ten Thanh Vien"
 git config user.email "mssv@student.hutech.edu.vn"
 ```
 Các nhánh thành viên (`feat/core-sender-duy`, `feat/receiver-khiem`, `feat/benchmark-test-phi`, `docs/report-hoang`) được kiểm tra biên dịch sạch (`mvn compile`) trước khi tạo Pull Request và gộp vào `main`.
+
+---
+
+## 8. Phiên bản giao diện Swing GUI (`BT03_MulticastFileDist-v2`) & Lưu ý đa nền tảng (1 macOS + 3 Windows)
+
+Ngoài bản Maven CLI ở thư mục gốc, nhánh `main` còn tích hợp bản giao diện Swing trực quan trong `BT03_MulticastFileDist-v2/BT03_MulticastFileDist/` (mở trực tiếp trên Apache NetBeans), đã được chuẩn hóa đầy đủ:
+- Mọi gói `META`, `DATA`, `NACK` đều bắt đầu bằng 4 byte định danh **`M071`**; gói sai định danh bị loại bỏ và ghi log `[DROP_BAD_ID]` trực tiếp trên giao diện.
+- Điền sẵn tham số Nhóm 07 (`239.255.7.1`, `5070`, `5071`, `1024`, `TTL = 1` chỉnh trực tiếp trên UI).
+- Tự động xuất log CSV vào `logs/sender_gui_*.csv` và `logs/receiver_gui_*.csv`.
+- Bổ sung sẵn `TcpReceiver.java` chạy trên máy nhận Windows/macOS để đối chứng TCP với nút `"Chạy đối chứng TCP"` hoặc `TcpBenchmark.java`.
+- Tự động bật `-Djava.net.preferIPv4Stack=true` và lọc đúng card IPv4 hỗ trợ multicast (`!isLoopback() && supportsMulticast()`) để chạy thông suốt giữa **1 máy macOS (`en0`)** và **3 máy Windows (Wi-Fi/Ethernet)** trong cùng mạng LAN.
+
+Biên dịch & chạy nhanh bản Swing GUI từ Terminal (macOS/Linux/Windows):
+```bash
+cd BT03_MulticastFileDist-v2/BT03_MulticastFileDist
+mkdir -p build/classes
+javac -encoding UTF-8 --release 11 -d build/classes src/bt03_multicast/*.java
+# Máy gửi (macOS / Windows):
+java -Djava.net.preferIPv4Stack=true -cp build/classes bt03_multicast.SenderFrame
+# Máy nhận (3 máy Windows / macOS):
+java -Djava.net.preferIPv4Stack=true -cp build/classes bt03_multicast.ReceiverFrame
+# Máy nhận TCP cho phần đối chứng:
+java -Djava.net.preferIPv4Stack=true -cp build/classes bt03_multicast.TcpReceiver 5072 received_tcp
+```
