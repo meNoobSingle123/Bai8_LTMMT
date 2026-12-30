@@ -16,3 +16,13 @@ Ghi nhận quá trình thiết kế, lập trình, kiểm thử và xử lý l�
 ---
 
 ## (Tiếp theo – Khiêm, Phi, Hoàng cập nhật thêm nhật ký khi commit phần việc của mình)
+
+---
+
+## Ngày 2 – TCP Benchmark, BadPacketTester & kế hoạch đo kiểm thử (Phi)
+- **Công việc đã làm:**
+  - Cài đặt TcpBenchmark (chế độ server / client): gửi tuần tự cùng một tệp >= 20 MB qua TCP tới 1, 2, 3 máy, tính thời gian đến khi máy nhận ACK đủ dữ liệu, ghi logs/tcp_benchmark.csv.
+  - Cài đặt BadPacketTester: bắn gói sai định danh (X071, m071, M072, gói ngắn) vào 239.255.7.1:5070 để kiểm tra lọc [DROP_BAD_ID] / [DROP_SHORT_PACKET].
+  - Thêm scripts/ (build, mở Firewall UDP 5070/5071 + 
+etsh interface ipv4 show joins cho Máy C, chạy benchmark, tổng hợp trung bình) và docs/TEST_PLAN_PHI.md (clumsy Drop 10% udp.DstPort == 5070, kịch bản 0% vs 10% có/không NACK, tìm ngưỡng tốc độ, filter Wireshark).
+- **Kiểm tra:** Biên dịch OK; thử loopback gửi 20 MB tới 2 máy nhận đủ 20.971.520 byte, CSV ghi đúng. Phần đo trên 3 máy thật làm cùng nhóm, ghi kết quả sau.

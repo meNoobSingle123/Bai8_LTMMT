@@ -1,0 +1,10 @@
+test_case,nack,loss_percent,run,rate_pps,time_seconds,chunks_missing_or_dropped,nack_rounds,sha256_ok,notes
+baseline,off,0,1,,,,,,
+baseline,off,0,2,,,,,,
+baseline,off,0,3,,,,,,
+loss10_no_nack,off,10,1,,,,,,
+loss10_no_nack,off,10,2,,,,,,
+loss10_no_nack,off,10,3,,,,,,
+loss10_nack,on,10,1,,,,,,
+loss10_nack,on,10,2,,,,,,
+loss10_nack,on,10,3,,,,,,
