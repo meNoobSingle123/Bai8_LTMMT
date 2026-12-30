@@ -21,7 +21,7 @@ if (Test-Path $docxPath) {
         $doc.Close($false)
         Write-Host "      -> Xuat PDF thanh cong!" -ForegroundColor Green
     } finally {
-        $word.Quit()
+        try { $word.Quit() } catch {}
         [System.Runtime.Interopservices.Marshal]::ReleaseComObject($word) | Out-Null
     }
 } else {
