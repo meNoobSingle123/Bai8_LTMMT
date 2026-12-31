@@ -31,6 +31,8 @@ public class ReceiverController {
     private File outFile;
     private volatile boolean verified = false;
     private volatile long receiveStartNs = 0L;
+    private volatile int highestSeqSeen = -1;
+    private volatile boolean wrappedAround = false;
 
     private final AtomicLong receivedDataPackets = new AtomicLong(0);
     private final AtomicLong duplicatePackets = new AtomicLong(0);
@@ -141,6 +143,8 @@ public class ReceiverController {
         outFile = null;
         verified = false;
         receiveStartNs = 0L;
+        highestSeqSeen = -1;
+        wrappedAround = false;
         receivedDataPackets.set(0);
         duplicatePackets.set(0);
         badIdPackets.set(0);
@@ -183,6 +187,8 @@ public class ReceiverController {
                         receivedBlocks = new BitSet(totalBlocks);
                         verified = false;
                         receiveStartNs = System.nanoTime();
+                        highestSeqSeen = -1;
+                        wrappedAround = false;
                         receivedDataPackets.set(0);
                         duplicatePackets.set(0);
 
@@ -205,6 +211,12 @@ public class ReceiverController {
                             pkt.getData(), pkt.getLength(), pkt.getSocketAddress());
                     if (dp.fileId != currentFileId || dp.seq < 0 || dp.seq >= totalBlocks) continue;
                     receivedDataPackets.incrementAndGet();
+                    if (dp.seq > highestSeqSeen) {
+                        highestSeqSeen = dp.seq;
+                    } else if (highestSeqSeen - dp.seq > totalBlocks / 2) {
+                        // Carousel wrapped around to a new round
+                        wrappedAround = true;
+                    }
                     if (!receivedBlocks.get(dp.seq)) {
                         long offset = (long) dp.seq * blockSize;
                         outRaf.seek(offset);
@@ -330,7 +342,10 @@ public class ReceiverController {
         } catch (NumberFormatException ex) {
             return;
         }
-        String ranges = PacketCodec.formatRanges(receivedBlocks, totalBlocks, 900);
+        // Only NACK blocks actually missed so far (up to highestSeqSeen), or full range after carousel wrap
+        int nackLimit = wrappedAround ? totalBlocks : Math.min(totalBlocks, Math.max(0, highestSeqSeen + 1));
+        if (nackLimit <= 0) return;
+        String ranges = PacketCodec.formatRanges(receivedBlocks, nackLimit, 900);
         if (ranges.isEmpty()) return;
 
         try (DatagramSocket sock = new DatagramSocket()) {

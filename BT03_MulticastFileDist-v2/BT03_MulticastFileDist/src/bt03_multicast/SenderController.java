@@ -206,7 +206,8 @@ public class SenderController {
                             lastMetaMs = nowMs;
                         }
 
-                        while (enableNack && running.get()) {
+                        int nackBurst = 0;
+                        while (enableNack && running.get() && nackBurst < 16) {
                             Integer nackSeq;
                             synchronized (nackLock) {
                                 nackSeq = nackQueue.pollFirst();
@@ -218,6 +219,7 @@ public class SenderController {
                                 mcSocket.send(new DatagramPacket(dpBytes, dpBytes.length, group, mcPort));
                                 sentPackets++;
                                 nackResent++;
+                                nackBurst++;
                                 nextSendNs = pace(nextSendNs, intervalNs);
                             }
                         }
