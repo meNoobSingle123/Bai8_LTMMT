@@ -1,21 +1,44 @@
 package bt03_multicast;
 
 import java.io.*;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.net.SocketAddress;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.*;
 
+/**
+ * Binary packet codec for Group 07 (BT03 - Multicast File Distribution).
+ * Every packet begins with the mandatory 4-byte ASCII identifier "M071".
+ */
 public class PacketCodec {
+
+    public static final String MAGIC_STRING = "M071";
+    public static final byte[] MAGIC_BYTES = MAGIC_STRING.getBytes(StandardCharsets.US_ASCII);
+    public static final int MAGIC_LENGTH = 4;
+
+    public static final String DEFAULT_GROUP_IP = "239.255.7.1";
+    public static final int DEFAULT_MC_PORT = 5070;
+    public static final int DEFAULT_NACK_PORT = 5071;
+    public static final int DEFAULT_TCP_PORT = 5072;
+    public static final int DEFAULT_TTL = 1;
 
     public static final byte TYPE_META = 1;
     public static final byte TYPE_DATA = 2;
     public static final byte TYPE_NACK = 3;
 
     public static final int MAX_BLOCK_SIZE = 1024;
-    public static final int MAX_PACKET_SIZE = 1400;
+    public static final int MAX_PACKET_SIZE = 1472;
+
+    public static class InvalidMagicException extends IOException {
+        public InvalidMagicException(String message) {
+            super(message);
+        }
+    }
 
     public static class MetaPacket {
         public final int fileId;
@@ -61,11 +84,37 @@ public class PacketCodec {
         }
     }
 
+    /**
+     * Validates the mandatory 4-byte ASCII prefix ("M071") and returns the packet type byte.
+     * Drops and logs any packet that fails validation.
+     */
+    public static byte validateAndPeekType(byte[] buf, int len, SocketAddress source) throws InvalidMagicException {
+        if (len < MAGIC_LENGTH + 1) {
+            String msg = String.format("[%s] [DROP_SHORT_PACKET] from=%s len=%d",
+                    Instant.now(), source, len);
+            System.err.println(msg);
+            throw new InvalidMagicException(msg);
+        }
+        for (int i = 0; i < MAGIC_LENGTH; i++) {
+            if (buf[i] != MAGIC_BYTES[i]) {
+                String gotAscii = new String(buf, 0, MAGIC_LENGTH, StandardCharsets.US_ASCII)
+                        .replaceAll("[^\\x20-\\x7E]", "?");
+                String msg = String.format("[%s] [DROP_BAD_ID] from=%s expected=%s got='%s' (hex=%02x%02x%02x%02x)",
+                        Instant.now(), source, MAGIC_STRING, gotAscii,
+                        buf[0] & 0xFF, buf[1] & 0xFF, buf[2] & 0xFF, buf[3] & 0xFF);
+                System.err.println(msg);
+                throw new InvalidMagicException(msg);
+            }
+        }
+        return buf[MAGIC_LENGTH];
+    }
+
     public static byte[] encodeMeta(MetaPacket meta) throws IOException {
         byte[] shaBytes = meta.sha256.getBytes(StandardCharsets.UTF_8);
         byte[] nameBytes = meta.fileName.getBytes(StandardCharsets.UTF_8);
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(30 + shaBytes.length + nameBytes.length);
         DataOutputStream dos = new DataOutputStream(baos);
+        dos.write(MAGIC_BYTES);
         dos.writeByte(TYPE_META);
         dos.writeInt(meta.fileId);
         dos.writeInt(meta.totalBlocks);
@@ -79,10 +128,10 @@ public class PacketCodec {
         return baos.toByteArray();
     }
 
-    public static MetaPacket decodeMeta(byte[] buf, int len) throws IOException {
-        DataInputStream dis = new DataInputStream(new ByteArrayInputStream(buf, 0, len));
-        byte type = dis.readByte();
-        if (type != TYPE_META) throw new IOException("Not a META packet");
+    public static MetaPacket decodeMeta(byte[] buf, int len, SocketAddress source) throws IOException {
+        byte type = validateAndPeekType(buf, len, source);
+        if (type != TYPE_META) throw new IOException("Not a META packet (type=" + type + ")");
+        DataInputStream dis = new DataInputStream(new ByteArrayInputStream(buf, MAGIC_LENGTH + 1, len - MAGIC_LENGTH - 1));
         int fileId = dis.readInt();
         int totalBlocks = dis.readInt();
         int blockSize = dis.readInt();
@@ -101,8 +150,9 @@ public class PacketCodec {
     }
 
     public static byte[] encodeData(int fileId, int seq, int totalBlocks, byte[] data, int dataLen) throws IOException {
-        ByteArrayOutputStream baos = new ByteArrayOutputStream(15 + dataLen);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(19 + dataLen);
         DataOutputStream dos = new DataOutputStream(baos);
+        dos.write(MAGIC_BYTES);
         dos.writeByte(TYPE_DATA);
         dos.writeInt(fileId);
         dos.writeInt(seq);
@@ -113,14 +163,17 @@ public class PacketCodec {
         return baos.toByteArray();
     }
 
-    public static DataPacket decodeData(byte[] buf, int len) throws IOException {
-        DataInputStream dis = new DataInputStream(new ByteArrayInputStream(buf, 0, len));
-        byte type = dis.readByte();
-        if (type != TYPE_DATA) throw new IOException("Not a DATA packet");
+    public static DataPacket decodeData(byte[] buf, int len, SocketAddress source) throws IOException {
+        byte type = validateAndPeekType(buf, len, source);
+        if (type != TYPE_DATA) throw new IOException("Not a DATA packet (type=" + type + ")");
+        DataInputStream dis = new DataInputStream(new ByteArrayInputStream(buf, MAGIC_LENGTH + 1, len - MAGIC_LENGTH - 1));
         int fileId = dis.readInt();
         int seq = dis.readInt();
         int totalBlocks = dis.readInt();
         int dataLen = dis.readUnsignedShort();
+        if (dataLen > MAX_BLOCK_SIZE) {
+            throw new IOException("Invalid DATA length: " + dataLen);
+        }
         byte[] data = new byte[dataLen];
         dis.readFully(data);
         return new DataPacket(fileId, seq, totalBlocks, dataLen, data);
@@ -128,8 +181,9 @@ public class PacketCodec {
 
     public static byte[] encodeNack(int fileId, String ranges) throws IOException {
         byte[] rBytes = ranges.getBytes(StandardCharsets.UTF_8);
-        ByteArrayOutputStream baos = new ByteArrayOutputStream(7 + rBytes.length);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(11 + rBytes.length);
         DataOutputStream dos = new DataOutputStream(baos);
+        dos.write(MAGIC_BYTES);
         dos.writeByte(TYPE_NACK);
         dos.writeInt(fileId);
         dos.writeShort(rBytes.length);
@@ -138,10 +192,10 @@ public class PacketCodec {
         return baos.toByteArray();
     }
 
-    public static NackPacket decodeNack(byte[] buf, int len) throws IOException {
-        DataInputStream dis = new DataInputStream(new ByteArrayInputStream(buf, 0, len));
-        byte type = dis.readByte();
-        if (type != TYPE_NACK) throw new IOException("Not a NACK packet");
+    public static NackPacket decodeNack(byte[] buf, int len, SocketAddress source) throws IOException {
+        byte type = validateAndPeekType(buf, len, source);
+        if (type != TYPE_NACK) throw new IOException("Not a NACK packet (type=" + type + ")");
+        DataInputStream dis = new DataInputStream(new ByteArrayInputStream(buf, MAGIC_LENGTH + 1, len - MAGIC_LENGTH - 1));
         int fileId = dis.readInt();
         int rLen = dis.readUnsignedShort();
         byte[] rBytes = new byte[rLen];
@@ -152,7 +206,7 @@ public class PacketCodec {
     public static String computeSha256(File file) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         try (InputStream is = new BufferedInputStream(new FileInputStream(file))) {
-            byte[] buf = new byte[8192];
+            byte[] buf = new byte[64 * 1024];
             int r;
             while ((r = is.read(buf)) != -1) {
                 md.update(buf, 0, r);
@@ -211,16 +265,20 @@ public class PacketCodec {
         return list;
     }
 
+    /**
+     * Lists active, non-loopback IPv4 network interfaces that support multicast.
+     * Works cleanly across macOS (en0, en1...) and Windows (Wi-Fi, Ethernet...).
+     */
     public static List<String> listNetworkInterfaces() throws SocketException {
         List<String> result = new ArrayList<>();
         Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
         while (nics.hasMoreElements()) {
             NetworkInterface nic = nics.nextElement();
-            if (!nic.isUp()) continue;
+            if (!nic.isUp() || nic.isLoopback() || !nic.supportsMulticast()) continue;
             Enumeration<InetAddress> addrs = nic.getInetAddresses();
             while (addrs.hasMoreElements()) {
                 InetAddress addr = addrs.nextElement();
-                if (addr.getAddress().length == 4) {
+                if (addr instanceof Inet4Address) {
                     result.add(nic.getName() + " | " + addr.getHostAddress() + " (" + nic.getDisplayName() + ")");
                 }
             }

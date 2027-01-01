@@ -11,7 +11,7 @@ public class SenderFrame extends JFrame {
     public JButton btnChooseFile;
     public JLabel lblFileSize, lblTotalBlocks, lblSha256;
 
-    public JTextField txtGroupIp, txtMulticastPort, txtNackPort, txtBlockSize, txtPacketsPerSec, txtRounds;
+    public JTextField txtGroupIp, txtMulticastPort, txtNackPort, txtBlockSize, txtPacketsPerSec, txtRounds, txtTtl;
     public JComboBox<String> cboInterface;
     public JButton btnRefreshNic;
     public JCheckBox chkEnableNack;
@@ -27,8 +27,8 @@ public class SenderFrame extends JFrame {
     public JTextArea txtLog;
 
     public SenderFrame() {
-        setTitle("BT03 - SENDER (Phân phối tệp Multicast)");
-        setSize(960, 720);
+        setTitle("BT03 - SENDER Nhóm 07 (M071 - Phân phối tệp Multicast)");
+        setSize(980, 740);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         initUI();
@@ -67,20 +67,21 @@ public class SenderFrame extends JFrame {
         g.gridx = 1; g.gridwidth = 2; pnlFile.add(lblSha256, g);
 
         JPanel pnlNet = new JPanel(new GridBagLayout());
-        pnlNet.setBorder(new TitledBorder("2. Cấu hình Multicast & Carousel"));
+        pnlNet.setBorder(new TitledBorder("2. Cấu hình Multicast Nhóm 07 (ID: M071)"));
         GridBagConstraints n = new GridBagConstraints();
         n.insets = new Insets(4, 4, 4, 4);
         n.fill = GridBagConstraints.HORIZONTAL;
 
-        txtGroupIp = new JTextField();
-        txtMulticastPort = new JTextField();
-        txtNackPort = new JTextField();
-        txtBlockSize = new JTextField();
-        txtPacketsPerSec = new JTextField();
-        txtRounds = new JTextField();
+        txtGroupIp = new JTextField(PacketCodec.DEFAULT_GROUP_IP);
+        txtMulticastPort = new JTextField(String.valueOf(PacketCodec.DEFAULT_MC_PORT));
+        txtNackPort = new JTextField(String.valueOf(PacketCodec.DEFAULT_NACK_PORT));
+        txtBlockSize = new JTextField(String.valueOf(PacketCodec.MAX_BLOCK_SIZE));
+        txtPacketsPerSec = new JTextField("1000");
+        txtRounds = new JTextField("3");
+        txtTtl = new JTextField(String.valueOf(PacketCodec.DEFAULT_TTL));
         cboInterface = new JComboBox<>();
         btnRefreshNic = new JButton("Quét NIC");
-        chkEnableNack = new JCheckBox("Bật gộp & phát bù NACK");
+        chkEnableNack = new JCheckBox("Bật gộp & phát bù NACK", true);
 
         n.gridx = 0; n.gridy = 0; pnlNet.add(new JLabel("Group IP:"), n);
         n.gridx = 1; n.weightx = 1; pnlNet.add(txtGroupIp, n);
@@ -101,7 +102,9 @@ public class SenderFrame extends JFrame {
         n.gridx = 1; n.gridwidth = 2; n.weightx = 1; pnlNet.add(cboInterface, n);
         n.gridx = 3; n.gridwidth = 1; n.weightx = 0; pnlNet.add(btnRefreshNic, n);
 
-        n.gridx = 0; n.gridy = 4; n.gridwidth = 4; pnlNet.add(chkEnableNack, n);
+        n.gridx = 0; n.gridy = 4; n.gridwidth = 2; pnlNet.add(chkEnableNack, n);
+        n.gridx = 2; n.gridwidth = 1; n.weightx = 0; pnlNet.add(new JLabel("TTL (0/1):"), n);
+        n.gridx = 3; n.gridwidth = 1; n.weightx = 0.6; pnlNet.add(txtTtl, n);
 
         topPanel.add(pnlFile);
         topPanel.add(pnlNet);
@@ -138,7 +141,7 @@ public class SenderFrame extends JFrame {
         JPanel pnlTcpBar = new JPanel(new BorderLayout(6, 0));
         txtTcpTargets = new JTextField();
         btnRunTcpTest = new JButton("Chạy đối chứng TCP");
-        pnlTcpBar.add(new JLabel("IP:Port máy nhận (cách nhau dấu phẩy): "), BorderLayout.WEST);
+        pnlTcpBar.add(new JLabel("IP:Port máy nhận (vd 192.168.1.10:5072,192.168.1.11:5072): "), BorderLayout.WEST);
         pnlTcpBar.add(txtTcpTargets, BorderLayout.CENTER);
         pnlTcpBar.add(btnRunTcpTest, BorderLayout.EAST);
 
@@ -175,6 +178,7 @@ public class SenderFrame extends JFrame {
     }
 
     public static void main(String[] args) {
+        System.setProperty("java.net.preferIPv4Stack", "true");
         SwingUtilities.invokeLater(() -> {
             SenderFrame frame = new SenderFrame();
             new SenderController(frame);

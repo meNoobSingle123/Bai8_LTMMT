@@ -157,26 +157,28 @@ java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.ben
 # Bắn 30 gói hỗn hợp sai mã (X071, m071, M072) và gói cắt cụt 3 byte (SHORT) qua card LAN cụ thể
 java -Djava.net.preferIPv4Stack=true -cp target/classes com.nhom07.multicast.benchmark.BadPacketTester 239.255.7.1 5070 30 50 192.168.1.10 X071,m071,M072,SHORT
 ```
-
-### 5.5. Chạy giao diện đồ họa Java Swing (`SenderFrame` & `ReceiverFrame`)
-Nếu muốn thao tác trực quan bằng cửa sổ giao diện Swing (thanh tiến trình `JProgressBar`, bảng so sánh trực tiếp Multicast vs TCP):
-```powershell
-# Mở cửa sổ giao diện Máy nhận (ReceiverFrame):
-java -Djava.net.preferIPv4Stack=true -cp BT03_MulticastFileDist-v2\BT03_MulticastFileDist\build\classes bt03_multicast.ReceiverFrame
-
-# Mở cửa sổ giao diện Máy phát (SenderFrame):
-java -Djava.net.preferIPv4Stack=true -cp BT03_MulticastFileDist-v2\BT03_MulticastFileDist\build\classes bt03_multicast.SenderFrame
-```
-*(Nhập Group IP `239.255.7.1`, Port MC `5070`, Port NACK `5071`, Khối `1024`, chọn đúng NIC từ nút **Quét NIC**).*
+Các nhánh thành viên (`feat/core-sender-duy`, `feat/receiver-khiem`, `feat/benchmark-test-phi`, `docs/report-hoang`) được kiểm tra biên dịch sạch (`mvn compile`) trước khi tạo Pull Request và gộp vào `main`.
 
 ---
 
-## 6. Cấu hình `clumsy` (Drop `10%`) & Bộ lọc `Wireshark`
+## 8. Phiên bản giao diện Swing GUI (`BT03_MulticastFileDist-v2`) & Lưu ý đa nền tảng (1 macOS + 3 Windows)
 
-- **clumsy (chạy quyền Administrator trên Máy C):**
-  - Filter: `udp.DstPort == 5070` (chỉ tạo mất gói trên luồng dữ liệu `5070`, giữ nguyên cổng `5071` cho gói `NACK`).
-  - Tích **Drop**, `Chance = 10%` → nhấn **Start** trước khi phát, nhấn **Stop** sau khi đo xong.
-- **Wireshark Display Filters:**
-  - Gói dữ liệu & thông tin tệp Multicast (`4d 30 37 31` = `"M071"`): `ip.dst == 239.255.7.1 && udp.port == 5070`
-  - Gói yêu cầu phát bù Unicast NACK: `udp.port == 5071`
-  - Bản tin gia nhập / rời nhóm Multicast: `igmp`
+Ngoài bản Maven CLI ở thư mục gốc, nhánh `main` còn tích hợp bản giao diện Swing trực quan trong `BT03_MulticastFileDist-v2/BT03_MulticastFileDist/` (mở trực tiếp trên Apache NetBeans), đã được chuẩn hóa đầy đủ:
+- Mọi gói `META`, `DATA`, `NACK` đều bắt đầu bằng 4 byte định danh **`M071`**; gói sai định danh bị loại bỏ và ghi log `[DROP_BAD_ID]` trực tiếp trên giao diện.
+- Điền sẵn tham số Nhóm 07 (`239.255.7.1`, `5070`, `5071`, `1024`, `TTL = 1` chỉnh trực tiếp trên UI).
+- Tự động xuất log CSV vào `logs/sender_gui_*.csv` và `logs/receiver_gui_*.csv`.
+- Bổ sung sẵn `TcpReceiver.java` chạy trên máy nhận Windows/macOS để đối chứng TCP với nút `"Chạy đối chứng TCP"` hoặc `TcpBenchmark.java`.
+- Tự động bật `-Djava.net.preferIPv4Stack=true` và lọc đúng card IPv4 hỗ trợ multicast (`!isLoopback() && supportsMulticast()`) để chạy thông suốt giữa **1 máy macOS (`en0`)** và **3 máy Windows (Wi-Fi/Ethernet)** trong cùng mạng LAN.
+
+Biên dịch & chạy nhanh bản Swing GUI từ Terminal (macOS/Linux/Windows):
+```bash
+cd BT03_MulticastFileDist-v2/BT03_MulticastFileDist
+mkdir -p build/classes
+javac -encoding UTF-8 --release 11 -d build/classes src/bt03_multicast/*.java
+# Máy gửi (macOS / Windows):
+java -Djava.net.preferIPv4Stack=true -cp build/classes bt03_multicast.SenderFrame
+# Máy nhận (3 máy Windows / macOS):
+java -Djava.net.preferIPv4Stack=true -cp build/classes bt03_multicast.ReceiverFrame
+# Máy nhận TCP cho phần đối chứng:
+java -Djava.net.preferIPv4Stack=true -cp build/classes bt03_multicast.TcpReceiver 5072 received_tcp
+```

@@ -1,6 +1,7 @@
 package bt03_multicast;
 
 import java.awt.*;
+import java.io.File;
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
 
@@ -23,8 +24,8 @@ public class ReceiverFrame extends JFrame {
     public JTextArea txtLog;
 
     public ReceiverFrame() {
-        setTitle("BT03 - RECEIVER (Nhận tệp Multicast)");
-        setSize(900, 680);
+        setTitle("BT03 - RECEIVER Nhóm 07 (M071 - Nhận tệp Multicast)");
+        setSize(920, 700);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         initUI();
@@ -35,21 +36,21 @@ public class ReceiverFrame extends JFrame {
         root.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
         JPanel pnlConn = new JPanel(new GridBagLayout());
-        pnlConn.setBorder(new TitledBorder("1. Cấu hình tham gia nhóm Multicast & Lưu tệp"));
+        pnlConn.setBorder(new TitledBorder("1. Cấu hình tham gia nhóm Multicast Nhóm 07 (ID: M071) & Lưu tệp"));
         GridBagConstraints c = new GridBagConstraints();
         c.insets = new Insets(4, 4, 4, 4);
         c.fill = GridBagConstraints.HORIZONTAL;
 
-        txtGroupIp = new JTextField();
-        txtMulticastPort = new JTextField();
-        txtSenderNackPort = new JTextField();
+        txtGroupIp = new JTextField(PacketCodec.DEFAULT_GROUP_IP);
+        txtMulticastPort = new JTextField(String.valueOf(PacketCodec.DEFAULT_MC_PORT));
+        txtSenderNackPort = new JTextField(String.valueOf(PacketCodec.DEFAULT_NACK_PORT));
         cboInterface = new JComboBox<>();
         btnRefreshNic = new JButton("Quét NIC");
-        txtSaveDir = new JTextField();
+        txtSaveDir = new JTextField(new File("received").getAbsolutePath());
         txtSaveDir.setEditable(false);
         btnChooseDir = new JButton("Chọn thư mục...");
-        chkAutoNack = new JCheckBox("Tự động gửi NACK (unicast, chờ ngẫu nhiên)");
-        txtNackDelayMaxMs = new JTextField();
+        chkAutoNack = new JCheckBox("Tự động gửi NACK (unicast, chờ ngẫu nhiên)", true);
+        txtNackDelayMaxMs = new JTextField("300");
 
         c.gridx = 0; c.gridy = 0; c.weightx = 0; pnlConn.add(new JLabel("Group IP:"), c);
         c.gridx = 1; c.weightx = 1; pnlConn.add(txtGroupIp, c);
@@ -136,7 +137,7 @@ public class ReceiverFrame extends JFrame {
         midWrap.add(pnlProgress);
 
         JPanel pnlLog = new JPanel(new BorderLayout());
-        pnlLog.setBorder(new TitledBorder("Nhật ký nhận gói / NACK"));
+        pnlLog.setBorder(new TitledBorder("Nhật ký nhận gói / NACK / Lọc M071"));
         txtLog = new JTextArea(10, 40);
         txtLog.setEditable(false);
         txtLog.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
@@ -152,6 +153,7 @@ public class ReceiverFrame extends JFrame {
     }
 
     public static void main(String[] args) {
+        System.setProperty("java.net.preferIPv4Stack", "true");
         SwingUtilities.invokeLater(() -> {
             ReceiverFrame frame = new ReceiverFrame();
             new ReceiverController(frame);

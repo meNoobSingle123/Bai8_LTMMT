@@ -2,6 +2,7 @@ package bt03_multicast;
 
 import java.io.*;
 import java.net.*;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -26,6 +27,7 @@ public class SenderController {
     public SenderController(SenderFrame ui) {
         this.ui = ui;
         bindEvents();
+        refreshNics();
     }
 
     private void bindEvents() {
@@ -42,7 +44,7 @@ public class SenderController {
             ui.cboInterface.removeAllItems();
             List<String> nics = PacketCodec.listNetworkInterfaces();
             for (String s : nics) ui.cboInterface.addItem(s);
-            log("Đã quét " + nics.size() + " card mạng IPv4 đang hoạt động.");
+            log("Đã quét " + nics.size() + " card mạng IPv4 hỗ trợ Multicast.");
         } catch (Exception ex) {
             log("Lỗi quét card mạng: " + ex.getMessage());
         }
@@ -102,7 +104,7 @@ public class SenderController {
         }
 
         String groupIp = ui.txtGroupIp.getText().trim();
-        int mcPort, blockSize, pps, rounds;
+        int mcPort, blockSize, pps, rounds, ttl;
         int nackPort = 0;
         boolean enableNack = ui.chkEnableNack.isSelected();
 
@@ -112,11 +114,13 @@ public class SenderController {
             blockSize = Integer.parseInt(ui.txtBlockSize.getText().trim());
             pps = Integer.parseInt(ui.txtPacketsPerSec.getText().trim());
             rounds = Integer.parseInt(ui.txtRounds.getText().trim());
+            ttl = Integer.parseInt(ui.txtTtl.getText().trim());
             if (blockSize <= 0 || blockSize > PacketCodec.MAX_BLOCK_SIZE) {
                 throw new IllegalArgumentException("Kích thước khối phải từ 1 đến 1024 byte.");
             }
             if (pps <= 0) throw new IllegalArgumentException("Tốc độ (gói/s) phải > 0.");
             if (rounds <= 0) throw new IllegalArgumentException("Số vòng phát phải > 0.");
+            if (ttl < 0 || ttl > 255) throw new IllegalArgumentException("TTL phải từ 0 đến 255.");
             if (enableNack) {
                 nackPort = Integer.parseInt(ui.txtNackPort.getText().trim());
             }
@@ -126,6 +130,7 @@ public class SenderController {
         }
 
         int finalNackPort = nackPort;
+        int finalTtl = ttl;
         String nicItem = (String) ui.cboInterface.getSelectedItem();
         int fileId = (int) (selectedFile.getName().hashCode() ^ (selectedFile.length() & 0xFFFFFFFFL));
         long fileSize = selectedFile.length();
@@ -138,20 +143,22 @@ public class SenderController {
         synchronized (nackLock) { nackQueue.clear(); }
 
         sendThread = new Thread(() -> runSenderLoop(groupIp, mcPort, finalNackPort, enableNack, nicItem,
-                fileId, fileSize, blockSize, totalBlocks, pps, rounds), "MC-Sender");
+                fileId, fileSize, blockSize, totalBlocks, pps, rounds, finalTtl), "MC-Sender");
         sendThread.start();
     }
 
     private void runSenderLoop(String groupIp, int mcPort, int nackPort, boolean enableNack, String nicItem,
-                               int fileId, long fileSize, int blockSize, int totalBlocks, int pps, int rounds) {
+                               int fileId, long fileSize, int blockSize, int totalBlocks, int pps, int rounds, int ttl) {
         long startNs = System.nanoTime();
         long sentPackets = 0;
         long nackResent = 0;
 
+        File csvFile = prepareCsvLog("sender_gui");
+
         try {
             InetAddress group = InetAddress.getByName(groupIp);
             mcSocket = new MulticastSocket();
-            mcSocket.setTimeToLive(1);
+            mcSocket.setTimeToLive(ttl);
             NetworkInterface nic = PacketCodec.resolveNic(nicItem);
             if (nic != null) {
                 mcSocket.setNetworkInterface(nic);
@@ -160,7 +167,7 @@ public class SenderController {
             if (enableNack) {
                 nackSocket = new DatagramSocket(nackPort);
                 startNackListener(fileId, totalBlocks);
-                log("Đang lắng nghe NACK unicast tại cổng UDP " + nackPort);
+                log("Đang lắng nghe NACK unicast (ID: " + PacketCodec.MAGIC_STRING + ") tại cổng UDP " + nackPort);
             }
 
             PacketCodec.MetaPacket meta = new PacketCodec.MetaPacket(
@@ -179,10 +186,14 @@ public class SenderController {
             long lastMetaMs = 0;
 
             byte[] blockBuf = new byte[blockSize];
-            log("Bắt đầu phát Multicast tới " + groupIp + ":" + mcPort + " | " + totalBlocks + " khối | "
-                    + pps + " gói/s | " + rounds + " vòng.");
+            log("Bắt đầu phát Multicast [ID=" + PacketCodec.MAGIC_STRING + ", TTL=" + ttl + "] tới "
+                    + groupIp + ":" + mcPort + " | " + totalBlocks + " khối | " + pps + " gói/s | " + rounds + " vòng.");
 
-            try (RandomAccessFile raf = new RandomAccessFile(selectedFile, "r")) {
+            try (RandomAccessFile raf = new RandomAccessFile(selectedFile, "r");
+                 PrintWriter csv = new PrintWriter(new OutputStreamWriter(new FileOutputStream(csvFile), StandardCharsets.UTF_8))) {
+
+                csv.println("timestamp,round,sent_packets,nack_resent,elapsed_sec,rate_pps,ttl");
+
                 for (int r = 1; r <= rounds && running.get(); r++) {
                     final int roundNo = r;
                     SwingUtilities.invokeLater(() -> ui.lblCurrentRound.setText(roundNo + " / " + rounds));
@@ -195,7 +206,8 @@ public class SenderController {
                             lastMetaMs = nowMs;
                         }
 
-                        while (enableNack && running.get()) {
+                        int nackBurst = 0;
+                        while (enableNack && running.get() && nackBurst < 16) {
                             Integer nackSeq;
                             synchronized (nackLock) {
                                 nackSeq = nackQueue.pollFirst();
@@ -207,6 +219,7 @@ public class SenderController {
                                 mcSocket.send(new DatagramPacket(dpBytes, dpBytes.length, group, mcPort));
                                 sentPackets++;
                                 nackResent++;
+                                nackBurst++;
                                 nextSendNs = pace(nextSendNs, intervalNs);
                             }
                         }
@@ -231,6 +244,12 @@ public class SenderController {
                             lastUiMs = nowMs;
                         }
                     }
+
+                    double roundSec = (System.nanoTime() - startNs) / 1e9;
+                    csv.printf(Locale.US, "%s,%d,%d,%d,%.3f,%d,%d%n",
+                            new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date()),
+                            r, sentPackets, nackResent, roundSec, pps, ttl);
+                    csv.flush();
                 }
 
                 if (enableNack && running.get()) {
@@ -265,11 +284,11 @@ public class SenderController {
                 ui.lblNackResent.setText(String.valueOf(nrFinal));
                 ui.lblElapsedTime.setText(String.format("%.2f", totalSec));
                 ui.compareModel.addRow(new Object[]{
-                        "-", "Multicast", pps, String.format("%.2f", totalSec),
+                        "-", "Multicast (TTL=" + ttl + ")", pps, String.format("%.2f", totalSec),
                         rounds + " vòng, bù NACK: " + nrFinal
                 });
             });
-            log("Hoàn tất phát Multicast trong " + String.format("%.2f", totalSec) + " giây.");
+            log("Hoàn tất phát Multicast trong " + String.format("%.2f", totalSec) + " giây. Log CSV: " + csvFile.getPath());
         } catch (Exception ex) {
             if (running.get()) log("Lỗi phát Multicast: " + ex.getMessage());
         } finally {
@@ -284,7 +303,8 @@ public class SenderController {
                 try {
                     DatagramPacket pkt = new DatagramPacket(buf, buf.length);
                     nackSocket.receive(pkt);
-                    PacketCodec.NackPacket nack = PacketCodec.decodeNack(pkt.getData(), pkt.getLength());
+                    PacketCodec.NackPacket nack = PacketCodec.decodeNack(
+                            pkt.getData(), pkt.getLength(), pkt.getSocketAddress());
                     if (nack.fileId != expectedFileId) continue;
                     List<Integer> missing = PacketCodec.parseRanges(nack.ranges, totalBlocks);
                     int added = 0;
@@ -297,6 +317,8 @@ public class SenderController {
                         log("Nhận NACK từ " + pkt.getAddress().getHostAddress() + " [" + nack.ranges
                                 + "] (gộp thêm " + added + " khối)");
                     }
+                } catch (PacketCodec.InvalidMagicException ex) {
+                    if (running.get()) log(ex.getMessage());
                 } catch (IOException ex) {
                     if (running.get()) log("Lỗi nhận NACK: " + ex.getMessage());
                 }
@@ -321,11 +343,12 @@ public class SenderController {
             Thread.sleep(waitNs / 1_000_000L, (int) (waitNs % 1_000_000L));
         } else {
             while (System.nanoTime() < nextSendNs) {
+                Thread.onSpinWait();
             }
         }
         long next = nextSendNs + intervalNs;
         long after = System.nanoTime();
-        return Math.max(next, after);
+        return Math.max(next, after - intervalNs);
     }
 
     private void stopMulticast() {
@@ -354,7 +377,7 @@ public class SenderController {
         new Thread(() -> {
             long startNs = System.nanoTime();
             int success = 0;
-            byte[] buf = new byte[8192];
+            byte[] buf = new byte[64 * 1024];
             try {
                 for (String raw : targets) {
                     String t = raw.trim();
@@ -369,6 +392,7 @@ public class SenderController {
                     log("TCP đang gửi tới " + host + ":" + port + "...");
                     try (Socket sock = new Socket(host, port);
                          DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(sock.getOutputStream()));
+                         DataInputStream dis = new DataInputStream(sock.getInputStream());
                          InputStream is = new BufferedInputStream(new FileInputStream(selectedFile))) {
                         dos.writeUTF(selectedFile.getName());
                         dos.writeLong(selectedFile.length());
@@ -377,14 +401,16 @@ public class SenderController {
                             dos.write(buf, 0, r);
                         }
                         dos.flush();
+                        // Wait for 1-byte application ACK from TcpReceiver so timing includes full disk flush
+                        dis.read();
                         success++;
-                        log("TCP gửi xong tới " + host + ":" + port);
+                        log("TCP gửi xong & nhận ACK từ " + host + ":" + port);
                     }
                 }
                 double sec = (System.nanoTime() - startNs) / 1e9;
                 int finalSuccess = success;
                 SwingUtilities.invokeLater(() -> ui.compareModel.addRow(new Object[]{
-                        finalSuccess, "TCP tuần tự", "Max", String.format("%.2f", sec), "Gửi lần lượt"
+                        finalSuccess, "TCP tuần tự", "Max", String.format("%.2f", sec), "Gửi lần lượt (có ACK)"
                 }));
                 log("Hoàn tất đối chứng TCP tới " + success + " máy trong " + String.format("%.2f", sec) + " s.");
             } catch (Exception ex) {
@@ -393,6 +419,13 @@ public class SenderController {
                 SwingUtilities.invokeLater(() -> ui.btnRunTcpTest.setEnabled(true));
             }
         }, "TCP-Benchmark").start();
+    }
+
+    private File prepareCsvLog(String prefix) {
+        File logsDir = new File("logs");
+        if (!logsDir.exists()) logsDir.mkdirs();
+        String ts = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+        return new File(logsDir, prefix + "_" + ts + ".csv");
     }
 
     private void log(String msg) {

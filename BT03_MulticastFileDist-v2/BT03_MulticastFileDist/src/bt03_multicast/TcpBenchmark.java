@@ -14,6 +14,7 @@ import java.util.*;
 public class TcpBenchmark {
 
     public static void main(String[] args) throws Exception {
+        System.setProperty("java.net.preferIPv4Stack", "true");
         Scanner sc = new Scanner(System.in, StandardCharsets.UTF_8.name());
         String filePath;
         String targetsRaw;
@@ -51,7 +52,7 @@ public class TcpBenchmark {
         }
 
         long startNs = System.nanoTime();
-        byte[] buf = new byte[8192];
+        byte[] buf = new byte[64 * 1024];
         int sentCount = 0;
 
         for (String target : validTargets) {
@@ -65,6 +66,7 @@ public class TcpBenchmark {
             System.out.println("Đang gửi TCP tới " + host + ":" + port + " ...");
             try (Socket sock = new Socket(host, port);
                  DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(sock.getOutputStream()));
+                 DataInputStream dis = new DataInputStream(sock.getInputStream());
                  InputStream is = new BufferedInputStream(new FileInputStream(file))) {
                 dos.writeUTF(file.getName());
                 dos.writeLong(file.length());
@@ -73,8 +75,9 @@ public class TcpBenchmark {
                     dos.write(buf, 0, r);
                 }
                 dos.flush();
+                dis.read(); // Wait for 1-byte application ACK from TcpReceiver
                 sentCount++;
-                System.out.println("Hoàn tất gửi tới " + host + ":" + port);
+                System.out.println("Hoàn tất gửi & nhận ACK từ " + host + ":" + port);
             }
         }
 

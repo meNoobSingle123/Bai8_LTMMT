@@ -2,9 +2,11 @@ package bt03_multicast;
 
 import java.io.*;
 import java.net.*;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.swing.*;
 
 public class ReceiverController {
@@ -28,6 +30,13 @@ public class ReceiverController {
     private RandomAccessFile outRaf;
     private File outFile;
     private volatile boolean verified = false;
+    private volatile long receiveStartNs = 0L;
+    private volatile int highestSeqSeen = -1;
+    private volatile boolean wrappedAround = false;
+
+    private final AtomicLong receivedDataPackets = new AtomicLong(0);
+    private final AtomicLong duplicatePackets = new AtomicLong(0);
+    private final AtomicLong badIdPackets = new AtomicLong(0);
 
     private final Random random = new Random();
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm:ss");
@@ -35,6 +44,7 @@ public class ReceiverController {
     public ReceiverController(ReceiverFrame ui) {
         this.ui = ui;
         bindEvents();
+        refreshNics();
     }
 
     private void bindEvents() {
@@ -51,7 +61,7 @@ public class ReceiverController {
             ui.cboInterface.removeAllItems();
             List<String> nics = PacketCodec.listNetworkInterfaces();
             for (String s : nics) ui.cboInterface.addItem(s);
-            log("Đã quét " + nics.size() + " card mạng IPv4 đang hoạt động.");
+            log("Đã quét " + nics.size() + " card mạng IPv4 hỗ trợ Multicast.");
         } catch (Exception ex) {
             log("Lỗi quét card mạng: " + ex.getMessage());
         }
@@ -79,18 +89,28 @@ public class ReceiverController {
             return;
         }
 
+        File saveDirFile = new File(saveDir);
+        if (!saveDirFile.exists() && !saveDirFile.mkdirs()) {
+            JOptionPane.showMessageDialog(ui, "Không thể tạo thư mục lưu tệp: " + saveDir);
+            return;
+        }
+
         try {
             groupAddr = InetAddress.getByName(groupIp);
             selectedNic = PacketCodec.resolveNic((String) ui.cboInterface.getSelectedItem());
+            if (selectedNic == null) {
+                List<String> nics = PacketCodec.listNetworkInterfaces();
+                if (!nics.isEmpty()) {
+                    selectedNic = PacketCodec.resolveNic(nics.get(0));
+                }
+            }
+            if (selectedNic == null) {
+                throw new SocketException("Không tìm thấy card mạng hỗ trợ multicast.");
+            }
             mcSocket = new MulticastSocket(mcPort);
             mcSocket.setReuseAddress(true);
             mcSocket.setReceiveBufferSize(4 * 1024 * 1024);
-
-            if (selectedNic != null) {
-                mcSocket.joinGroup(new InetSocketAddress(groupAddr, mcPort), selectedNic);
-            } else {
-                mcSocket.joinGroup(groupAddr);
-            }
+            mcSocket.joinGroup(new InetSocketAddress(groupAddr, mcPort), selectedNic);
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(ui, "Không thể tham gia nhóm multicast: " + ex.getMessage());
             return;
@@ -100,7 +120,8 @@ public class ReceiverController {
         running.set(true);
         ui.btnJoin.setEnabled(false);
         ui.btnLeave.setEnabled(true);
-        log("Đã tham gia nhóm " + groupIp + ":" + mcPort + ", đang chờ gói META...");
+        log("Đã tham gia nhóm " + groupIp + ":" + mcPort + " trên card " + selectedNic.getName()
+                + " (chỉ nhận gói ID=" + PacketCodec.MAGIC_STRING + "), đang chờ gói META...");
 
         recvThread = new Thread(() -> receiveLoop(saveDir), "MC-Receiver");
         recvThread.start();
@@ -121,6 +142,12 @@ public class ReceiverController {
         receivedBlocks = null;
         outFile = null;
         verified = false;
+        receiveStartNs = 0L;
+        highestSeqSeen = -1;
+        wrappedAround = false;
+        receivedDataPackets.set(0);
+        duplicatePackets.set(0);
+        badIdPackets.set(0);
         SwingUtilities.invokeLater(() -> {
             ui.lblFileName.setText("-");
             ui.lblFileSize.setText("-");
@@ -143,11 +170,11 @@ public class ReceiverController {
             try {
                 DatagramPacket pkt = new DatagramPacket(buf, buf.length);
                 mcSocket.receive(pkt);
-                if (pkt.getLength() < 1) continue;
-                byte type = pkt.getData()[0];
+                byte type = PacketCodec.validateAndPeekType(pkt.getData(), pkt.getLength(), pkt.getSocketAddress());
 
                 if (type == PacketCodec.TYPE_META) {
-                    PacketCodec.MetaPacket meta = PacketCodec.decodeMeta(pkt.getData(), pkt.getLength());
+                    PacketCodec.MetaPacket meta = PacketCodec.decodeMeta(
+                            pkt.getData(), pkt.getLength(), pkt.getSocketAddress());
                     if (currentFileId != meta.fileId) {
                         closeRaf();
                         currentFileId = meta.fileId;
@@ -159,6 +186,11 @@ public class ReceiverController {
                         senderAddress = pkt.getAddress();
                         receivedBlocks = new BitSet(totalBlocks);
                         verified = false;
+                        receiveStartNs = System.nanoTime();
+                        highestSeqSeen = -1;
+                        wrappedAround = false;
+                        receivedDataPackets.set(0);
+                        duplicatePackets.set(0);
 
                         outFile = new File(saveDir, fileName);
                         outRaf = new RandomAccessFile(outFile, "rw");
@@ -175,13 +207,23 @@ public class ReceiverController {
                         log("Nhận META tệp: " + fileName + " (" + totalBlocks + " khối) từ " + senderAddress.getHostAddress());
                     }
                 } else if (type == PacketCodec.TYPE_DATA && outRaf != null && !verified) {
-                    PacketCodec.DataPacket dp = PacketCodec.decodeData(pkt.getData(), pkt.getLength());
+                    PacketCodec.DataPacket dp = PacketCodec.decodeData(
+                            pkt.getData(), pkt.getLength(), pkt.getSocketAddress());
                     if (dp.fileId != currentFileId || dp.seq < 0 || dp.seq >= totalBlocks) continue;
+                    receivedDataPackets.incrementAndGet();
+                    if (dp.seq > highestSeqSeen) {
+                        highestSeqSeen = dp.seq;
+                    } else if (highestSeqSeen - dp.seq > totalBlocks / 2) {
+                        // Carousel wrapped around to a new round
+                        wrappedAround = true;
+                    }
                     if (!receivedBlocks.get(dp.seq)) {
                         long offset = (long) dp.seq * blockSize;
                         outRaf.seek(offset);
                         outRaf.write(dp.data, 0, dp.dataLen);
                         receivedBlocks.set(dp.seq);
+                    } else {
+                        duplicatePackets.incrementAndGet();
                     }
 
                     long nowMs = System.currentTimeMillis();
@@ -194,6 +236,11 @@ public class ReceiverController {
                     if (got == totalBlocks) {
                         verifyCompleteFile();
                     }
+                }
+            } catch (PacketCodec.InvalidMagicException ex) {
+                badIdPackets.incrementAndGet();
+                if (running.get()) {
+                    log(ex.getMessage() + " (Tổng gói sai ID: " + badIdPackets.get() + ")");
                 }
             } catch (IOException ex) {
                 if (running.get()) {
@@ -218,8 +265,10 @@ public class ReceiverController {
 
     private void verifyCompleteFile() {
         verified = true;
+        double elapsedSec = (System.nanoTime() - receiveStartNs) / 1e9;
         closeRaf();
-        log("Đã nhận đủ " + totalBlocks + " khối. Đang kiểm tra SHA-256...");
+        log("Đã nhận đủ " + totalBlocks + " khối trong " + String.format("%.2f", elapsedSec)
+                + " giây. Đang kiểm tra SHA-256...");
         new Thread(() -> {
             try {
                 String actual = PacketCodec.computeSha256(outFile);
@@ -230,10 +279,30 @@ public class ReceiverController {
                     ui.txtMissingRanges.setText("");
                 });
                 log(ok ? "THÀNH CÔNG: SHA-256 khớp hoàn toàn!" : "THẤT BẠI: SHA-256 không khớp!");
+                writeReceiverCsv(elapsedSec, ok);
             } catch (Exception ex) {
                 log("Lỗi kiểm tra SHA-256: " + ex.getMessage());
             }
         }, "SHA-Verify").start();
+    }
+
+    private void writeReceiverCsv(double elapsedSec, boolean shaOk) {
+        File logsDir = new File("logs");
+        if (!logsDir.exists()) logsDir.mkdirs();
+        String tsFile = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+        File csv = new File(logsDir, "receiver_gui_" + tsFile + ".csv");
+        String host = "unknown";
+        try { host = InetAddress.getLocalHost().getHostName(); } catch (Exception ignored) {}
+        try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(new FileOutputStream(csv), StandardCharsets.UTF_8))) {
+            pw.println("timestamp,hostname,file_name,total_blocks,received_data_packets,duplicate_packets,bad_id_packets,elapsed_sec,sha256_ok");
+            pw.printf(Locale.US, "%s,%s,%s,%d,%d,%d,%d,%.3f,%s%n",
+                    new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date()),
+                    host, fileName, totalBlocks, receivedDataPackets.get(),
+                    duplicatePackets.get(), badIdPackets.get(), elapsedSec, shaOk);
+            log("Đã xuất log CSV: " + csv.getPath());
+        } catch (IOException ex) {
+            log("Lỗi ghi CSV receiver: " + ex.getMessage());
+        }
     }
 
     private void autoNackLoop() {
@@ -246,7 +315,7 @@ public class ReceiverController {
                 int got = receivedBlocks.cardinality();
                 if (got == 0 || got >= totalBlocks) continue;
 
-                int maxDelay = 500;
+                int maxDelay = 300;
                 String delayText = ui.txtNackDelayMaxMs.getText().trim();
                 if (!delayText.isEmpty()) {
                     try { maxDelay = Math.max(0, Integer.parseInt(delayText)); } catch (NumberFormatException ignored) {}
@@ -273,7 +342,10 @@ public class ReceiverController {
         } catch (NumberFormatException ex) {
             return;
         }
-        String ranges = PacketCodec.formatRanges(receivedBlocks, totalBlocks, 900);
+        // Only NACK blocks actually missed so far (up to highestSeqSeen), or full range after carousel wrap
+        int nackLimit = wrappedAround ? totalBlocks : Math.min(totalBlocks, Math.max(0, highestSeqSeen + 1));
+        if (nackLimit <= 0) return;
+        String ranges = PacketCodec.formatRanges(receivedBlocks, nackLimit, 900);
         if (ranges.isEmpty()) return;
 
         try (DatagramSocket sock = new DatagramSocket()) {
@@ -289,12 +361,8 @@ public class ReceiverController {
     private void leaveAndStop() {
         running.set(false);
         try {
-            if (mcSocket != null && !mcSocket.isClosed() && groupAddr != null) {
-                if (selectedNic != null) {
-                    mcSocket.leaveGroup(new InetSocketAddress(groupAddr, mcSocket.getLocalPort()), selectedNic);
-                } else {
-                    mcSocket.leaveGroup(groupAddr);
-                }
+            if (mcSocket != null && !mcSocket.isClosed() && groupAddr != null && selectedNic != null) {
+                mcSocket.leaveGroup(new InetSocketAddress(groupAddr, mcSocket.getLocalPort()), selectedNic);
                 mcSocket.close();
             }
         } catch (IOException ignored) {}
